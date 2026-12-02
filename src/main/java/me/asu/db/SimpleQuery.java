@@ -2,96 +2,83 @@ package me.asu.db;
 
 import com.beust.jcommander.JCommander;
 import com.beust.jcommander.ParameterException;
-import com.beust.jcommander.Strings;
 import me.asu.db.editor.*;
 import me.asu.db.mode.FileMode;
 import me.asu.db.mode.GridMode;
 import me.asu.db.mode.GroupMode;
 
 import java.beans.PropertyEditor;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.sql.*;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 
 public class SimpleQuery implements Runnable {
 
+    private static final Set<String> PARAMETER_TYPES = Set.of(
+            "dt", "ts", "dbl", "bd", "str", "i", "l", "s", "b", "d", "t", "f");
 
-    private SimpleQueryParams params;
+    private final SimpleQueryParams params;
 
-    private Map<Class, PropertyEditor> editors = new HashMap<>();
+    private final Map<Class<?>, PropertyEditor> editors = new HashMap<>();
 
     public SimpleQuery(SimpleQueryParams params) throws Exception {
         this.params = params;
         initResources();
-
-        Runtime.getRuntime().addShutdownHook(new Thread(this::releaseResources));
     }
 
     public static void main(String[] args) {
+        int status = runCli(args);
+        if (status != 0) System.exit(status);
+    }
+
+    static int runCli(String... args) {
         SimpleQueryParams params = new SimpleQueryParams();
-        JCommander        build  = JCommander.newBuilder().addObject(params).build();
-
         try {
-
-            build.setProgramName("SimpleQuery");
-            build.setColumnSize(76);
-            build.parse(args);
-            checkParams(params, build);
-
-
-            SimpleQuery executor = new SimpleQuery(params);
-
-            long begin = System.currentTimeMillis();
-            executor.run();
-            long end = System.currentTimeMillis();
-            System.out.printf("Cost %s ms to process. %n", (end - begin));
-        } catch (Exception e) {
-
-            if (e instanceof ParameterException) {
-                build.usage();
-                System.exit(1);
-            } else {
-                System.exit(2);
+            commandLine(params).parse(args);
+            if (params.help) {
+                commandLine(new SimpleQueryParams()).usage();
+                return 0;
             }
-        } finally {
-
+            if (!params.variables.isEmpty()) {
+                throw new ParameterException("Use JDBC ? placeholders with positional arguments instead of --variable.");
+            }
+            long begin = System.nanoTime();
+            new SimpleQuery(params).run();
+            System.out.printf("Cost %d ms to process.%n", (System.nanoTime() - begin) / 1_000_000);
+            return 0;
+        } catch (ParameterException e) {
+            System.err.println("Invalid arguments: " + e.getMessage());
+            return 1;
+        } catch (Exception e) {
+            System.err.println("Query failed: " + e.getMessage());
+            if (params.verbose) e.printStackTrace(System.err);
+            return 2;
         }
     }
 
-
-    /**
-     * 检查参数，特别是某种条件下属于必须的参数。
-     *
-     * @param params {@link SimpleQueryParams}
-     * @param build {@link JCommander}
-     */
-    private static void checkParams(SimpleQueryParams params,
-                                    JCommander build) {
-        if (params.help) {
-            build.usage();
-            System.exit(1);
-        }
-    }
-
-
-    void releaseResources() {
-
+    private static JCommander commandLine(SimpleQueryParams params) {
+        JCommander commander = JCommander.newBuilder().addObject(params).build();
+        commander.setProgramName("SimpleQuery");
+        commander.setColumnSize(76);
+        return commander;
     }
 
     public void closeQuietly(AutoCloseable s) {
         if (s != null) {
             try {
                 s.close();
-            } catch (Exception throwables) {
+            } catch (Exception ignored) {
+                // Ignore exceptions during closing
             }
         }
     }
@@ -99,16 +86,16 @@ public class SimpleQuery implements Runnable {
     /**
      * 數據源配置
      */
-    private void initResources() throws Exception {
+    private void initResources() {
         try {
             Class.forName("com.mysql.cj.jdbc.Driver");
         } catch (ClassNotFoundException e) {
-            // ignore
+            // ignore - MySQL driver not available
         }
         try {
             Class.forName("org.postgresql.Driver");
         } catch (ClassNotFoundException e) {
-            // ignore
+            // ignore - PostgreSQL driver not available
         }
 
         // number
@@ -126,112 +113,79 @@ public class SimpleQuery implements Runnable {
 
     private Connection getConnection() throws SQLException, IOException {
         Properties dbProp = new Properties();
-        if (params.dbConfFile != null && Files.isRegularFile(params.dbConfFile.toPath())) {
-            dbProp.load(new ByteArrayInputStream(Files.readAllBytes(params.dbConfFile.toPath())));
+        Path config = params.dbConfFile == null ? Path.of("jdbc.properties") : params.dbConfFile.toPath();
+        if (params.dbConfFile != null || !Files.notExists(config)) {
+            try (InputStream input = Files.newInputStream(config)) {
+                dbProp.load(input);
+            }
         }
 
-        // overwrite
-        if (!Strings.isStringEmpty(params.jdbcUrl)) {
-            dbProp.setProperty("jdbcUrl", params.jdbcUrl);
+        String jdbcUrl = params.jdbcUrl == null ? dbProp.getProperty("jdbcUrl") : params.jdbcUrl;
+        if (jdbcUrl == null || !jdbcUrl.startsWith("jdbc:")) {
+            throw new ParameterException("Supply a JDBC URL with --jdbc-url or the jdbcUrl config property.");
         }
-        if (!Strings.isStringEmpty(params.username)) {
-            dbProp.setProperty("username", params.username);
+        String username = params.username == null ? dbProp.getProperty("username") : params.username;
+        String password = params.password == null ? dbProp.getProperty("password") : params.password;
+        if (password == null) {
+            password = PasswordReader.readPassword("Password: ");
+            if (password == null) throw new IOException("No password supplied before end of input.");
         }
-        if (!Strings.isStringEmpty(params.password)) {
-            dbProp.setProperty("password", params.password);
-        }
-
-        String jdbcUrl  = dbProp.getProperty("jdbcUrl");
-        String username = dbProp.getProperty("username");
-        String password = dbProp.getProperty("password");
-
-        if (password == null || password.isEmpty()) {
-            password = PasswordReader.readPassword("Password:");
-        }
-        final Connection connection = DriverManager.getConnection(jdbcUrl, username, password);
-        if (params.readonly) {
-            connection.setReadOnly(true);
-        }
-        return connection;
-
+        return DriverManager.getConnection(jdbcUrl, username, password);
     }
 
     @Override
     public void run() {
-        String   sql  = params.sql;
-        String[] args = null;
-        if (sql == null) {
-            if (params.sqlArguments == null) {
-                System.err.println("There's no sql script.");
-                System.exit(1);
-            } else {
-                // the first is sql file
-                Path sqlPath = Paths.get(params.sqlArguments.get(0));
-                if (!Files.isRegularFile(sqlPath)) {
-                    System.err.printf("%s is not a sql script file.%n", sqlPath);
-                    System.exit(1);
-                }
-
-                sql = readSqlFromFile(sqlPath);
-                if (params.sqlArguments.size() > 1) {
-                    args = params.sqlArguments.subList(1, params.sqlArguments.size())
-                                              .toArray(new String[0]);
-                }
-
-                if (sql == null) {
-                    System.err.println("There's no sql script.");
-                    System.exit(1);
-                }
-            }
-        } else {
-            if (params.sqlArguments != null && !params.sqlArguments.isEmpty()) {
-                args = params.sqlArguments.toArray(new String[0]);
-            }
-        }
-        sql = sql.trim();
-        PreparedStatement stat       = null;
-        ResultSet         resultSet  = null;
-        Connection        connection = null;
-        boolean           isQuery;
         try {
-            connection = getConnection();
-            if ("select".equalsIgnoreCase(sql.substring(0, 6))) {
-                stat = connection.prepareStatement(sql, ResultSet.TYPE_FORWARD_ONLY,
-                                                   ResultSet.CONCUR_READ_ONLY);
-                stat.setFetchSize(1000);
-                isQuery = true;
-            } else {
-                stat    = connection.prepareStatement(sql);
-                isQuery = false;
-            }
-            setParameters(args, stat);
-            if (isQuery) {
-                resultSet = stat.executeQuery();
-                final ResultSetMetaData metaData    = resultSet.getMetaData();
-                final int               columnCount = metaData.getColumnCount();
-
-                final int pageSize = params.pageSize < 1 ? 10 : params.pageSize;
-                if (params.output != null) {
-                    new FileMode(resultSet, metaData, columnCount, params).run();
-                } else if (params.group) {
-                    new GroupMode(resultSet, metaData, columnCount, pageSize).run();
-                } else {
-                    new GridMode(resultSet, metaData, columnCount, pageSize).run();
-                }
-            } else {
-                final int i = stat.executeUpdate();
-                System.out.printf("Total %d records updated.%n", i);
-            }
-            System.out.println("===========================================");
-        } catch (Exception e) {
-            e.printStackTrace();
-        } finally {
-            closeQuietly(stat);
-            closeQuietly(resultSet);
-            closeQuietly(connection);
+            runQuery();
+        } catch (IOException | SQLException e) {
+            throw new IllegalStateException(e.getMessage(), e);
         }
     }
 
+    private void runQuery() throws IOException, SQLException {
+        String sql = params.sql;
+        List<String> args = params.sqlArguments == null ? List.of() : params.sqlArguments;
+        if (sql == null && !args.isEmpty()) {
+            Path input = Path.of(args.getFirst());
+            if (!Files.isRegularFile(input)) {
+                throw new ParameterException("SQL file not found: " + input);
+            }
+            sql = Files.readString(input, StandardCharsets.UTF_8);
+            if (sql.startsWith("\uFEFF")) sql = sql.substring(1);
+            args = args.subList(1, args.size());
+        }
+        if (sql == null || sql.isBlank()) {
+            throw new ParameterException("Supply SQL with --sql or a UTF-8 SQL file.");
+        }
+
+        try (Connection connection = getConnection()) {
+            if (params.readonly) connection.setReadOnly(true);
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setFetchSize(1000);
+                setParameters(args.toArray(String[]::new), statement);
+                if (statement.execute()) {
+                    try (ResultSet result = statement.getResultSet()) {
+                        display(result);
+                    }
+                } else {
+                    System.out.printf("Total %d records updated.%n", statement.getUpdateCount());
+                }
+            }
+        }
+        System.out.println("===========================================");
+    }
+
+    private void display(ResultSet result) throws SQLException {
+        ResultSetMetaData metadata = result.getMetaData();
+        int columns = metadata.getColumnCount();
+        if (params.output != null) {
+            new FileMode(result, metadata, columns, params).run();
+        } else if (params.group) {
+            new GroupMode(result, metadata, columns, params.pageSize).run();
+        } else {
+            new GridMode(result, metadata, columns, params.pageSize, params.integerFormat, params.floatFormat).run();
+        }
+    }
 
     @SuppressWarnings("unchecked")
     private <T> T getValue(Class<T> cls, String text) {
@@ -244,8 +198,8 @@ public class SimpleQuery implements Runnable {
     private void setParameters(String[] args, PreparedStatement stat) throws SQLException {
         if (args != null && args.length > 0) {
             for (int i = 0; i < args.length; i++) {
-                String arg = args[i];
-                if (arg.contains(":")) {
+                String arg = normalizeParameterArgument(args[i]);
+                if (arg != null) {
                     final String substring = arg.substring(arg.indexOf(":") + 1);
                     if (arg.startsWith("dt:")) {
                         java.util.Date d = getValue(java.util.Date.class, substring);
@@ -269,7 +223,7 @@ public class SimpleQuery implements Runnable {
                             stat.setNull(i + 1, JDBCType.TIME.getVendorTypeNumber());
                         }
                     } else if (arg.startsWith("ts:")) {
-                        if (substring.matches("^\\d+$")) {
+                        if (substring.matches("[+-]?\\d+")) {
                             final long ts = Long.parseLong(substring);
                             stat.setTimestamp(i + 1, new Timestamp(ts));
                         } else {
@@ -335,26 +289,26 @@ public class SimpleQuery implements Runnable {
                         stat.setString(i + 1, arg);
                     }
                 } else {
-                    stat.setString(i + 1, arg);
+                    stat.setString(i + 1, args[i]);
                 }
             }
         }
     }
 
+    private String normalizeParameterArgument(String arg) {
+        int firstSeparator = arg.indexOf(':');
+        boolean hasLegacyTypePrefix = firstSeparator > 0
+                && PARAMETER_TYPES.contains(arg.substring(0, firstSeparator));
 
-    private String readSqlFromFile(Path sqlPath) {
-        // read the sql
-        final byte[] bytes;
-        try {
-            bytes = Files.readAllBytes(sqlPath);
-            // only support the utf-8 charset.
-            return new String(bytes, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return null;
+        int separator = arg.lastIndexOf(':');
+        if (separator >= 0) {
+            String type = arg.substring(separator + 1);
+            if (PARAMETER_TYPES.contains(type) && (!hasLegacyTypePrefix || type.equals("str"))) {
+                return type + ":" + arg.substring(0, separator);
+            }
         }
-
+        return null;
     }
 
 
 }
-

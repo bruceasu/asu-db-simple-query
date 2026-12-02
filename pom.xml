@@ -8,31 +8,22 @@
     <groupId>me.asu</groupId>
     <version>1.0.0-SNAPSHOT</version>
     <properties>
-        <java.version>1.8</java.version>
-        <maven.test.skip>true</maven.test.skip>
+        <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <maven.compiler.target>1.8</maven.compiler.target>
-        <maven.compiler.source>1.8</maven.compiler.source>
-        <spring.boot.version>2.1.3.RELEASE</spring.boot.version>
-        <persistence.version>3.0.0-SNAPSHOT</persistence.version>
+        <maven.compiler.release>${java.version}</maven.compiler.release>
 
         <commons-io.version>2.6</commons-io.version>
         <commons-net.version>3.6</commons-net.version>
         <commons-collections.version>3.2.2</commons-collections.version>
-        <logback-classic.version>1.2.3</logback-classic.version>
-        <MockFtpServer.version>2.7.1</MockFtpServer.version>
         <jcommander.version>1.78</jcommander.version>
-        <jsqlbox.version>4.0.6.jre8</jsqlbox.version>
-        <httpclient.version>4.5.9</httpclient.version>
-        <nsc.file-storage.api.version>1.0.0-SNAPSHOT</nsc.file-storage.api.version>
     </properties>
     <dependencyManagement>
         <dependencies>
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
-                <version>${spring.boot.version}</version>
+                <version>4.0.2</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -50,25 +41,49 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.9.8</version>
         </dependency>
-
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jdk8</artifactId>
+        </dependency>
         <!-- mysql-->
         <dependency>
-            <groupId>mysql</groupId>
-            <artifactId>mysql-connector-java</artifactId>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+<!--            <version>8.0.33</version>-->
         </dependency>
 
         <!-- postgresql -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
+<!--            <version>42.7.1</version>-->
+        </dependency>
+        <dependency>
+            <groupId>org.mongodb</groupId>
+            <artifactId>mongodb-driver-sync</artifactId>
+<!--            <version>5.1.0</version>-->
         </dependency>
 
+        <!-- commons -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-lang3</artifactId>
+<!--            <version>3.12.0</version>-->
+        </dependency>
 
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
         <!--
@@ -87,6 +102,11 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>

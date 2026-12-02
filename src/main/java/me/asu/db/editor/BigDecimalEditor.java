@@ -10,7 +10,7 @@ public  class BigDecimalEditor extends PropertyEditorSupport {
             if (value instanceof BigDecimal) {
                 super.setValue(value);
             } else if (value instanceof BigInteger) {
-                super.setValue(BigDecimal.valueOf(((BigInteger) value).longValue()));
+                super.setValue(new BigDecimal((BigInteger) value));
             } else if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
                 super.setValue(BigDecimal.valueOf(((Number) value).longValue()));
             } else if (value instanceof Double || value instanceof Float ) {

@@ -1,59 +1,46 @@
 package me.asu.db.mode;
 
+import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 
 public class GroupMode implements Runnable {
-    private ResultSet         resultSet;
-    private ResultSetMetaData metaData;
-    private int               columnCount;
-    private int               pageSize;
+    private final ResultSet resultSet;
+    private final ResultSetMetaData metadata;
+    private final int columnCount;
+    private final int pageSize;
 
-    public GroupMode(ResultSet resultSet,
-                     ResultSetMetaData metaData,
-                     int columnCount,
-                     int pageSize) {
-        this.resultSet   = resultSet;
-        this.metaData    = metaData;
+    public GroupMode(ResultSet resultSet, ResultSetMetaData metadata, int columnCount, int pageSize) {
+        this.resultSet = resultSet;
+        this.metadata = metadata;
         this.columnCount = columnCount;
-        this.pageSize    = pageSize;
-
+        this.pageSize = pageSize < 1 ? 10 : pageSize;
     }
 
+    @Override
     public void run() {
         try {
-            int maxColWidth = 0;
-            for (int i = 0; i < columnCount; i++) {
-                final String columnName  = metaData.getColumnName(i + 1);
-                final String columnLabel = metaData.getColumnLabel(i + 1);
-                if (columnLabel != null && columnLabel.length() > maxColWidth)
-                    maxColWidth = columnLabel.length();
-                if (columnName != null && columnName.length() > maxColWidth)
-                    maxColWidth = columnName.length();
-            }
-            int cnt = 0;
+            ResultColumns columns = new ResultColumns(metadata, columnCount);
+            int width = columns.maxWidth();
+            int count = 0;
             while (resultSet.next()) {
-                if (cnt > pageSize && cnt % pageSize == 1) {
-                    System.out.println("Press any key continue.");
-                    System.in.read();
-                }
-                cnt++;
-
-                System.out.println("RECORD " + cnt + ":");
-                for (int i = 0; i < columnCount; i++) {
-                    final String columnName  = metaData.getColumnName(i + 1);
-                    final String columnLabel = metaData.getColumnLabel(i + 1);
-                    System.out.printf("%" + maxColWidth + "s: %s%n",
-                                      (columnLabel == null ? columnName : columnLabel),
-                                      resultSet.getObject(i + 1));
-                }
-                System.out.println("-------------------------------------------");
-
+                if (count > 0 && count % pageSize == 0) ResultColumns.pause();
+                writeRecord(System.out, resultSet, columns, width, ++count);
             }
-            System.out.printf("Total fetch %d records.%n", cnt);
-        } catch (Exception e) {
-            e.printStackTrace();
+            System.out.printf("Total fetch %d records.%n", count);
+        } catch (IOException | SQLException e) {
+            throw new IllegalStateException(e.getMessage(), e);
         }
     }
 
+    static void writeRecord(Appendable output, ResultSet resultSet, ResultColumns columns, int width,
+                            int recordNumber) throws SQLException, IOException {
+        output.append("RECORD ").append(Integer.toString(recordNumber)).append(":\n");
+        String format = "%" + width + "s: %s\n";
+        for (int i = 0; i < columns.labels.length; i++) {
+            output.append(String.format(format, columns.labels[i], resultSet.getObject(i + 1)));
+        }
+        output.append("-------------------------------------------\n");
+    }
 }

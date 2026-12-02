@@ -1,52 +1,54 @@
 package me.asu.db;
 
+import com.beust.jcommander.DynamicParameter;
 import com.beust.jcommander.Parameter;
 import com.beust.jcommander.converters.PathConverter;
 
 import java.io.File;
 import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class SimpleQueryParams {
 
 
     @Parameter(names = {"-h", "--help"},
-               description = "Print this HELP",
+               description = "Show usage and exit.",
                help = true,
                order = 0)
     public boolean help = false;
 
 
     @Parameter(names = {"-c", "--config"},
-               description = "The Report server JDBC datasource in HikariConfig format(ex: jdbc.properties)",
+               description = "JDBC properties file. Defaults to jdbc.properties in the working directory if present.",
                order = 1
     )
-    public File dbConfFile = new File(System.getProperty("user.dir"), "jdbc.properties");
+    public File dbConfFile;
 
     @Parameter(names={"-u", "--username"},
-               description = "The user name of connection, overwrite the config file settings.",
+               description = "JDBC username. Overrides the config file.",
                order = 1)
     public String username;
 
     @Parameter(names={"-p", "--password"},
-               description = "The password of connection, overwrite the config file settings.",
+               description = "JDBC password. Overrides the config file.",
                order = 1)
     public String password;
 
     @Parameter(names={"-j", "--jdbc-url"},
-               description = "The jdbcUrl of connection, overwrite the config file settings.",
+               description = "JDBC URL. Overrides the config file.",
                order = 1)
     public String jdbcUrl;
 
     @Parameter(names = {"-s", "--sql"},
-               description = "The sql script",
+               description = "Inline SQL. Otherwise, the first positional argument is a UTF-8 SQL file.",
                order = 2)
     public String sql;
 
     @Parameter(names = {"--readonly"},
-               description = "Do modified the data.",
+               description = "Request a read-only JDBC connection (true or false).",
                order = 3, arity = 1)
     public boolean readonly = true;
 
@@ -78,18 +80,24 @@ public class SimpleQueryParams {
 
 
     @Parameter(names = {"--integer-format"},
-               description = "The Integer output format.",
+               description = "DecimalFormat pattern for integers in grid output.",
                order = 6)
     public String integerFormat = "#,##0";
 
     @Parameter(names = {"--decimal-format"},
-               description = "The Decimal output format.",
+               description = "DecimalFormat pattern for decimals in grid output.",
                order = 6)
     public String floatFormat = "#,##0.######";
-    @Parameter(names = {"--page-size"}, description = "Display page size of query.")
+    @Parameter(names = {"--page-size"}, description = "Rows per console page. Values below one use the default.")
     public int pageSize = 10;
 
     @Parameter(
-            description = "[The arguments of sql, if no sql script set, the first argument is the script file.]")
-    List<String> sqlArguments;
+            description = "[SQL file if --sql is omitted] [values for JDBC ? parameters]")
+    public List<String> sqlArguments;
+
+    @DynamicParameter(names = {"-v", "--variable"}, hidden = true)
+    public Map<String, String> variables = new HashMap<>();
+
+    @Parameter(names = {"-V","--verbose"}, description = "Show a stack trace on query failure.", order = 8)
+    public boolean verbose = false;
 }

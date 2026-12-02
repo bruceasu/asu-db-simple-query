@@ -1,63 +1,44 @@
 package me.asu.db;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.Console;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
+import java.util.Arrays;
 
 public class PasswordReader {
-    static final char LF = '\n';
-
-    public static final String readPassword(String prompt) {
+    public static String readPassword(String prompt) {
         final Console console = System.console();
-        if (console == null) {
-            return readFromStdin(prompt);
-        } else {
-            return readFromConsole(console, prompt);
-        }
+        return console == null || !console.isTerminal() ? readFromStdin(prompt) : readFromConsole(console, prompt);
     }
 
     private static String readFromStdin(String prompt) {
         if (prompt != null) {
-            System.out.printf(prompt);
+            System.err.print(prompt);
+            System.err.flush();
         }
-        CleanThread t = new CleanThread();
-        t.setDaemon(true);
-        t.start();
-        try (InputStreamReader in = new InputStreamReader(System.in);
-             BufferedReader reader = new BufferedReader(in)) {
-            return reader.readLine();
+        try {
+            ByteArrayOutputStream line = new ByteArrayOutputStream();
+            int ch;
+            while ((ch = System.in.read()) != -1 && ch != '\n') {
+                line.write(ch);
+            }
+            if (ch == -1 && line.size() == 0) return null;
+            String password = line.toString(Charset.defaultCharset());
+            return password.endsWith("\r") ? password.substring(0, password.length() - 1) : password;
         } catch (IOException e) {
-            return "";
-        } finally {
-            t.cancel();
+            throw new UncheckedIOException("Could not read password from standard input", e);
         }
     }
 
     private static String readFromConsole(Console console, String prompt) {
-        return new String(console.readPassword(prompt));
-    }
-
-    private static class CleanThread extends Thread {
-        volatile boolean running = false;
-
-        @Override
-        public void run() {
-            running = true;
-            while (running) {
-                System.out.printf("\b");
-                try {
-                    Thread.sleep(5L);
-                } catch (InterruptedException e) {
-                    break;
-                }
-            }
-            System.out.println();
-        }
-
-        public void cancel() {
-            this.running = false;
-            this.interrupt();
+        char[] password = console.readPassword("%s", prompt == null ? "" : prompt);
+        if (password == null) return null;
+        try {
+            return new String(password);
+        } finally {
+            Arrays.fill(password, '\0');
         }
     }
 
